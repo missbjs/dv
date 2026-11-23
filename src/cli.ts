@@ -86,6 +86,7 @@ import { createRequire } from 'node:module';
 import { forceProfile } from './runtime.js';
 import { runNetworkRecorder, prepareTabCommand } from './network-recorder.js';
 import { ensureChromeRunning } from './ensureChrome.js';
+import { ensureSkill } from './ensure-skill.js';
 
 // dv.exe has the version baked in at build time (bun --define); there is no
 // package.json beside the executable to read.
@@ -1145,6 +1146,12 @@ program.hook('preAction', async (_program, command) => {
   if (options.allTabs) return;
   if (name === 'navigate') await ensureChromeRunning(options.profile);
   await prepareTabCommand(name, options as { profile: string; tab?: string; tabId?: string });
+});
+
+program.hook('preAction', () => {
+  // Keep the bundled dv skill synced to the user's agent skill folders
+  // (pnpm blocks install scripts, so install-time prepare may never run).
+  ensureSkill();
 });
 
 program.parseAsync().catch(error => {
