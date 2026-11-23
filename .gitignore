@@ -2,7 +2,7 @@
 .dv-session.json
 *.log
 .DS_Store
-dv*/
+/dv*/
 # Chrome user-data-dirs created at runtime by the dv1-dv128 profiles
 profile-*/
 dist/profile-*/
