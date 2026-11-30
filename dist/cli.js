@@ -85,6 +85,7 @@ import { createRequire } from 'node:module';
 import { forceProfile } from './runtime.js';
 import { runNetworkRecorder, prepareTabCommand } from './network-recorder.js';
 import { ensureChromeRunning } from './ensureChrome.js';
+import { ensureSkill } from './ensure-skill.js';
 const version = typeof __DV_VERSION__ === 'string'
     ? __DV_VERSION__
     : createRequire(import.meta.url)('../package.json').version;
@@ -1063,6 +1064,11 @@ program.hook('preAction', async (_program, command) => {
     if (name === 'navigate')
         await ensureChromeRunning(options.profile);
     await prepareTabCommand(name, options);
+});
+program.hook('preAction', () => {
+    // Keep the bundled dv skill synced to the user's agent skill folders
+    // (pnpm blocks install scripts, so install-time prepare may never run).
+    ensureSkill();
 });
 program.parseAsync().catch(error => {
     console.error(chalk.red(`Error: ${error instanceof Error ? error.message : error}`));

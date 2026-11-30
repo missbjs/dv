@@ -171,8 +171,7 @@
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
     "build:exe": "node scripts/build-exe.mjs",
-    "release:exe": "node scripts/release-exe.mjs",
-    "prepare": "node scripts/install-skill.mjs"
+    "release:exe": "node scripts/release-exe.mjs"
   },
   "dependencies": {
     "axios": "^1.18.1",
