@@ -4,6 +4,7 @@ import { profileDir } from './runtime.js';
 import { CDPClient } from './cdp.js';
 import chalk from 'chalk';
 import { ensureNetworkRecorder } from './network-recorder.js';
+import { resolveBrowser } from './browser-path.js';
 /**
  * Ensure Chrome is running for the given profile.
  * If Chrome is already running, returns immediately.
@@ -35,12 +36,10 @@ export async function ensureChromeRunning(profileName, headless) {
     if (headless) {
         args.push('--headless=new');
     }
-    const chromePath = process.env.CHROME_PATH
-        ?? (process.platform === 'win32'
-            ? 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
-            : process.platform === 'darwin'
-                ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-                : 'google-chrome');
+    const chromePath = resolveBrowser();
+    if (!chromePath) {
+        throw new Error('No Chromium-based browser found and automatic install failed. Install Chrome or set CHROME_PATH.');
+    }
     const chrome = spawn(chromePath, args, {
         detached: true,
         stdio: 'ignore',
