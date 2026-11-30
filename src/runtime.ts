@@ -109,7 +109,7 @@ export function selfCommand(): { file: string; args: string[] } {
   return isCompiled
     ? { file: process.execPath, args: [] }
     : import.meta.url.endsWith('.ts')
-      ? { file: process.execPath, args: ['--import', fileURLToPath(import.meta.resolve('tsx')), path.join(MODULE_DIR, 'cli.ts')] }
+      ? { file: process.execPath, args: ['--import', import.meta.resolve('tsx'), path.join(MODULE_DIR, 'cli.ts')] }
       : { file: process.execPath, args: [path.join(MODULE_DIR, 'cli.js')] };
 }
 

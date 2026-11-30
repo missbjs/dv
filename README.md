@@ -66,8 +66,9 @@ dv1 screenshot screenshot.png
 **Network Monitoring (5)**
 - `network`, `intercept`, `request`, `clear-cache`, `har`
 
-**Device Emulation (6)**
+**Device Emulation (7)**
 - `emulate`, `location`, `user-agent`, `timezone`, `throttle`, `reset`
+- `mock` (alias `devtools`): DevTools-style emulation held open by a background process — CSS media (`--media print`, `--color-scheme`, `--reduced-motion`, …), vision deficiency, sensors (`--gyroscope x,y,z`, `--accelerometer`, `--ambient-light`, …), `--geo`, `--orientation`, `--idle`, `--pressure`, `--cpu`, `--network`, overlays (`--fps`). End with `dv1 mock --clear --tab <id>`; `--list` shows active mocks.
 
 **Storage Management (5)**
 - `cookies`, `cookies-clear`, `storage-clear`
@@ -157,6 +158,7 @@ Test mobile scenarios with device emulation, geolocation, network throttling:
 dv1 emulate --device iphone-13
 dv1 location 37.7749 -122.4194
 dv1 throttle --slow-3g
+dv1 mock --tab <id> --media print --color-scheme dark --geo 35.6,139.7 --gyroscope 1,2,3
 ```
 
 **Taking emulation back off.** A viewport override is per-tab and sticky: it survives
@@ -481,6 +483,17 @@ Existing `dv1`–`dv24` names, ports, and profile directories remain unchanged.
 dv1 start
 dv1 status
 ```
+
+### Print rendering (CSS media emulation)
+
+```
+dv1 mock --tab <id> --media print      # set: render the tab with print styles
+dv1 mock --tab <id> --media screen     # back to screen media (still an override)
+dv1 mock --tab <id> --clear            # unset: remove every mock on the tab (--all-tabs for all)
+dv1 mock --list                        # show active mocks
+```
+
+The override is held by a background process, so it persists after the command exits. Closing the tab also ends it. Combine with other flags, e.g. `--color-scheme dark`.
 
 ## Example Workflows
 

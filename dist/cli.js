@@ -41,6 +41,7 @@ import { emulate } from './commands/emulate.js';
 import { location } from './commands/location.js';
 import { userAgent } from './commands/user-agent.js';
 import { timezone } from './commands/timezone.js';
+import { mock, mockHolderEntry } from './commands/mock.js';
 import { throttle } from './commands/throttle.js';
 // Storage commands
 import { cookies } from './commands/cookies.js';
@@ -596,6 +597,78 @@ program
     .addOption(tabOption)
     .addOption(legacyTabOption)
     .action(timezone);
+// DevTools Rendering / Sensors / Network-conditions emulation, held across commands
+program
+    .command('mock')
+    .alias('devtools')
+    .description('Emulate DevTools Rendering, Sensors, device and network settings; stays active until --clear')
+    .addOption(profileOption)
+    .option('--list', 'List active mocks on this profile')
+    .option('--clear', 'End the mock on --tab (or every tab with --all-tabs) and undo its overrides')
+    .option('--foreground', 'Hold the mock in this process until Ctrl+C instead of a background process')
+    .option('--all-tabs', 'With --clear: every tab that has a mock')
+    .addHelpText('after', `
+Examples:
+  Set print rendering:    dv1 mock --tab <id> --media print
+  Back to screen media:   dv1 mock --tab <id> --media screen
+  Unset (clear mocks):    dv1 mock --tab <id> --clear
+  Show active mocks:      dv1 mock --list
+`)
+    // Rendering: emulated CSS media
+    .option('--media <type>', 'Emulated CSS media type: print | screen')
+    .option('--color-scheme <v>', 'prefers-color-scheme: light | dark | no-preference')
+    .option('--reduced-motion <v>', 'prefers-reduced-motion: reduce | no-preference')
+    .option('--reduced-data <v>', 'prefers-reduced-data: reduce | no-preference')
+    .option('--reduced-transparency <v>', 'prefers-reduced-transparency: reduce | no-preference')
+    .option('--forced-colors <v>', 'forced-colors: active | none')
+    .option('--contrast <v>', 'prefers-contrast: more | less | custom | no-preference')
+    .option('--color-gamut <v>', 'color-gamut: srgb | p3 | rec2020')
+    .option('--vision-deficiency <v>', 'blurredVision | reducedContrast | achromatopsia | deuteranopia | protanopia | tritanopia | none')
+    .option('--auto-dark-mode', 'Enable auto dark mode')
+    .option('--focus', 'Emulate a focused page')
+    // Device
+    .option('--viewport <WxH[@dpr]>', 'Device metrics, e.g. 390x844@3')
+    .option('--mobile', 'With --viewport: emulate a mobile device')
+    .option('--screen-orientation <v>', 'portrait | landscape (default: from viewport shape)')
+    .option('--touch', 'Emulate touch input')
+    .option('--hide-scrollbars', 'Hide scrollbars')
+    .option('--disable-js', 'Disable JavaScript')
+    .option('--locale <locale>', 'Locale override, e.g. fr-FR')
+    .option('--timezone <id>', 'Timezone ID, e.g. Asia/Tokyo')
+    .option('--user-agent <ua>', 'User agent string')
+    .option('--cpu <rate>', 'CPU slowdown factor (4 = 4x slower)')
+    .option('--cores <n>', 'navigator.hardwareConcurrency')
+    // Network
+    .option('--network <preset>', 'offline | slow-3g | fast-3g | none')
+    .option('--disable-cache', 'Disable the HTTP cache')
+    .option('--block-url <pattern>', 'Block URLs matching the pattern (repeatable)', (v, all = []) => [...all, v])
+    // Location + sensors
+    .option('--geo <lat,lng[,acc]>', 'Geolocation, or "unavailable" for a position error')
+    .option('--orientation <a,b,g>', 'Device orientation alpha,beta,gamma (degrees)')
+    .option('--accelerometer <x,y,z>', 'Accelerometer (m/s^2)')
+    .option('--gyroscope <x,y,z>', 'Gyroscope (rad/s)')
+    .option('--magnetometer <x,y,z>', 'Magnetometer (µT)')
+    .option('--gravity <x,y,z>', 'Gravity sensor (m/s^2)')
+    .option('--linear-acceleration <x,y,z>', 'Linear acceleration sensor (m/s^2)')
+    .option('--ambient-light <lux>', 'Ambient light sensor (lux)')
+    .option('--absolute-orientation <x,y,z,w>', 'Absolute orientation sensor (quaternion)')
+    .option('--relative-orientation <x,y,z,w>', 'Relative orientation sensor (quaternion)')
+    .option('--idle <state>', 'Idle detector: active-unlocked | active-locked | idle-unlocked | idle-locked')
+    .option('--pressure <source:state>', 'Compute pressure, e.g. cpu:critical')
+    // Overlays
+    .option('--fps', 'Show the FPS meter')
+    .option('--paint-flashing', 'Flash repainted areas')
+    .option('--layout-shift-regions', 'Highlight layout shift regions')
+    .option('--scroll-bottleneck', 'Highlight scroll performance issues')
+    .addOption(tabOption)
+    .addOption(legacyTabOption)
+    .option('--json', 'Output as JSON')
+    .option('--yaml', 'Output as YAML')
+    .action(mock);
+program.command('__mock-holder', { hidden: true })
+    .addOption(profileOption)
+    .requiredOption('--tab <id>', 'Tab to hold the mock on')
+    .action(mockHolderEntry);
 program
     .command('throttle')
     .description('Throttle network')
@@ -1054,7 +1127,7 @@ program
 program.hook('preAction', async (_program, command) => {
     const name = command.name();
     // Historical reads resolve their own scope. Status/tabs and internal worker never hand off.
-    if (['network', 'request', 'har', 'select'].includes(name))
+    if (['network', 'request', 'har', 'select', '__mock-holder'].includes(name))
         return;
     if (!command.options.some(option => option.long === '--tab'))
         return;

@@ -49,6 +49,7 @@ dv1 fill "input[name=q]" "text"
 dv1 eval "document.title"
 dv1 tabs                  # list open tabs
 dv1 reset                 # clear emulation overrides (viewport/UA/tz/geo/network)
+dv1 mock --tab <id> --media print   # DevTools-style mocks (media, sensors, geo, cpu…); undo: mock --clear --tab <id>
 ```
 
 Full command list: `dv1 --help`. Examples: `dv1 <command> --help`.
