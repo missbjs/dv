@@ -1,6 +1,6 @@
 {
   "name": "@missbjs/dv",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "type": "module",
   "description": "Chrome DevTools Protocol CLI - A comprehensive TypeScript CLI tool for browser automation, testing, and debugging",
   "license": "ISC",
@@ -162,7 +162,7 @@
   },
   "scripts": {
     "build": "npm version patch --no-git-tag-version && tsc",
-    "release": "git push && npm version patch --no-git-tag-version && pnpm build && npm publish --access public",
+    "release": "git push && pnpm build && npm publish --access public",
     "dev": "tsx src/cli.ts",
     "dev:watch": "tsx watch src/cli.ts",
     "start": "node dist/cli.js",
