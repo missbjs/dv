@@ -502,6 +502,25 @@ export class CDPClient {
     }
   }
 
+  /**
+   * Open the real DevTools window for a tab - what F12 does - and return the id of the
+   * DevTools frontend target. Chrome answers with the existing frontend when one is
+   * already open for that tab, so the call is idempotent.
+   */
+  async openDevTools(tabId: string): Promise<string> {
+    return this.withBrowserSession(async (transport) => {
+      const result = await transport.send('Target.openDevTools', { targetId: tabId });
+      return result.targetId as string;
+    });
+  }
+
+  /** Bring a tab to the front (browser-level), e.g. after DevTools opened over it. */
+  async activateTab(tabId: string): Promise<void> {
+    await this.withBrowserSession(async (transport) => {
+      await transport.send('Target.activateTarget', { targetId: tabId });
+    });
+  }
+
   /** Create a tab, optionally in its own OS window (CDP-level, no in-page JS). */
   async createTab(url: string, newWindow = false): Promise<CDPTarget> {
     return this.withBrowserSession(async (transport) => {

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  buildReassertCalls, mediaTypeViaDevTools, withoutMediaCall,
   buildMockCalls, buildClearCalls, mergeSettings, parseGeolocation, parseIdle,
   parsePressure, parseViewport, parseNumbers,
 } from '../src/mock.js';
@@ -75,5 +76,28 @@ describe('mock value parsing', () => {
       .toEqual({ media: 'print', sensors: { gyroscope: [0, 0, 1], 'linear-acceleration': [1, 2, 3] }, fps: true });
     expect(() => optionsToSettings({ media: 'paper' })).toThrow(/--media/);
     expect(() => optionsToSettings({ cpu: '0.5' })).toThrow(/--cpu/);
+  });
+});
+
+describe('mock re-assert and DevTools routing', () => {
+  const vp = { width: 1, height: 1, dpr: 1, mobile: false };
+
+  it('buildReassertCalls replays media-class overrides only', () => {
+    const calls = buildReassertCalls({ media: 'print', viewport: vp, cpuThrottle: 4 });
+    expect(calls.map((c) => c.method)).toEqual(['Emulation.setEmulatedMedia']);
+    expect(buildReassertCalls({ cpuThrottle: 4 })).toEqual([]);
+  });
+
+  it('only a bare media type goes through the DevTools Rendering dropdown', () => {
+    expect(mediaTypeViaDevTools({ media: 'print' })).toBe(true);
+    expect(mediaTypeViaDevTools({ media: 'screen', cpuThrottle: 2 })).toBe(true);
+    expect(mediaTypeViaDevTools({ media: 'print', colorScheme: 'dark' })).toBe(false);
+    expect(mediaTypeViaDevTools({ colorScheme: 'dark' })).toBe(false);
+    expect(mediaTypeViaDevTools({})).toBe(false);
+  });
+
+  it('withoutMediaCall removes only the setEmulatedMedia call', () => {
+    const calls = withoutMediaCall(buildMockCalls({ media: 'print', viewport: vp }));
+    expect(calls.map((c) => c.method)).toEqual(['Emulation.setDeviceMetricsOverride']);
   });
 });

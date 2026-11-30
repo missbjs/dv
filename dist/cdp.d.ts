@@ -103,6 +103,14 @@ export declare class CDPClient {
      * served there; the per-tab endpoints cannot express `newWindow`.
      */
     private withBrowserSession;
+    /**
+     * Open the real DevTools window for a tab - what F12 does - and return the id of the
+     * DevTools frontend target. Chrome answers with the existing frontend when one is
+     * already open for that tab, so the call is idempotent.
+     */
+    openDevTools(tabId: string): Promise<string>;
+    /** Bring a tab to the front (browser-level), e.g. after DevTools opened over it. */
+    activateTab(tabId: string): Promise<void>;
     /** Create a tab, optionally in its own OS window (CDP-level, no in-page JS). */
     createTab(url: string, newWindow?: boolean): Promise<CDPTarget>;
     /** The OS window hosting a tab, plus its on-screen bounds (from the browser-level session). */

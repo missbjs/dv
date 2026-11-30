@@ -5,10 +5,11 @@ import { CDPClient } from '../cdp.js';
 import { TabOptions, targetTab } from '../tab.js';
 import { getPortFromProfile } from '../utils.js';
 import { selfCommand } from '../runtime.js';
+import { openDevToolsFor, setMediaViaRenderingTab } from '../devtools-rendering.js';
 import { OutputOptions, printStructured } from '../output.js';
 import {
   MockSettings, MockState, SENSOR_TYPES, VISION_DEFICIENCIES,
-  buildClearCalls, buildMockCalls, isAlive, listMockStates, mergeSettings, mockStatePath,
+  buildClearCalls, buildMockCalls, buildReassertCalls, isAlive, mediaTypeViaDevTools, withoutMediaCall, listMockStates, mergeSettings, mockStatePath,
   parseGeolocation, parseIdle, parseNumbers, parsePressure, parseSensor, parseViewport,
   readMockState, writeMockState, CdpCall,
 } from '../mock.js';
@@ -23,6 +24,8 @@ export interface MockOptions extends TabOptions, OutputOptions {
 }
 
 const SETTINGS_ENV = 'DV_MOCK_SETTINGS';
+const INHERIT_DEVTOOLS_ENV = 'DV_MOCK_DEVTOOLS'; // frontend tab id a replaced holder had opened
+const SAFETY_POLL_MS = 500;
 
 function oneOf<const T extends string>(value: unknown, allowed: readonly T[], label: string): T {
   if (!allowed.includes(value as T)) throw new Error(`${label}: expected ${allowed.join(' | ')}, got "${value}"`);
@@ -111,13 +114,41 @@ async function runCalls(client: CDPClient, calls: CdpCall[]): Promise<string[]> 
  * The long-lived half. CDP overrides belong to the connection that set them, so
  * something has to keep a connection open; this process does, until the tab
  * closes, it is killed by `mock --clear`, or (foreground) Ctrl+C.
+ *
+ * A print/screen media type is applied through the real DevTools Rendering tab
+ * ("Emulate CSS media type" dropdown), like a person using F12. Chrome keeps emulated
+ * media in state shared by every session on the tab, and ANY session detaching (a short
+ * `dv eval`, a screenshot, DevTools itself) resets it. So the holder also listens for
+ * CSS.mediaQueryResultChanged - fired ~4ms after such a wipe - and puts the value back at
+ * once; a slow poll is the safety net. If the DevTools UI cannot be driven, the media type
+ * is set by a direct CDP call instead (state.via = 'direct').
  */
-export async function runMockHolder(profile: string, tab: string, settings: MockSettings, announce = false): Promise<void> {
-  const client = new CDPClient(getPortFromProfile(profile));
+export async function runMockHolder(profile: string, tab: string, settings: MockSettings, announce = false, inheritedFrontend?: string): Promise<void> {
+  const port = getPortFromProfile(profile);
+  const client = new CDPClient(port);
   await client.connect(tab);
-  const errors = await runCalls(client, buildMockCalls(settings));
+
+  const errors: string[] = [];
+  let via: MockState['via'];
+  let devtools: MockState['devtools'];
+  let calls = buildMockCalls(settings);
+  if (mediaTypeViaDevTools(settings)) {
+    try {
+      const dt = await openDevToolsFor(port, tab);
+      // A window the previous holder of this tab opened is still dv's to close.
+      devtools = { tab: dt.frontend, opened: dt.opened || dt.frontend === inheritedFrontend };
+      await setMediaViaRenderingTab(port, dt.frontend, settings.media!);
+      via = 'devtools';
+      calls = withoutMediaCall(calls);
+    } catch (error) {
+      via = 'direct';
+      errors.push(`DevTools Rendering tab unavailable, set media directly: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  errors.push(...(await runCalls(client, calls)));
+
   const state: MockState & { errors?: string[] } = {
-    profile, tab, pid: process.pid, startedAt: new Date().toISOString(), settings, errors,
+    profile, tab, pid: process.pid, startedAt: new Date().toISOString(), settings, errors, via, devtools,
   };
   const file = writeMockState(state);
   const bye = () => {
@@ -132,7 +163,28 @@ export async function runMockHolder(profile: string, tab: string, settings: Mock
     for (const e of errors) console.error(chalk.red(`✗ ${e}`));
     console.log(chalk.green(`✓ Mock active on tab ${tab} — press Ctrl+C to end it`));
   }
-  setInterval(() => {}, 1 << 30); // keep the event loop alive
+
+  const reassert = buildReassertCalls(settings);
+  if (reassert.length) {
+    let busy = false;
+    let again = false;
+    const run = () => {
+      if (busy) { again = true; return; }
+      busy = true;
+      runCalls(client, reassert).finally(() => {
+        busy = false;
+        if (again) { again = false; run(); }
+      });
+    };
+    try {
+      await client.send('DOM.enable');
+      await client.send('CSS.enable');
+      client.on('CSS.mediaQueryResultChanged', run);
+    } catch { /* the poll below still covers it */ }
+    setInterval(run, SAFETY_POLL_MS);
+  } else {
+    setInterval(() => {}, 1 << 30); // keep the event loop alive
+  }
 }
 
 function stopHolder(state: MockState): void {
@@ -173,6 +225,11 @@ export async function mock(options: MockOptions) {
       const cleared: string[] = [];
       for (const st of targets) {
         stopHolder(st);
+        if (st.devtools?.opened) {
+          // DevTools window dv opened for this mock: closing it is dv's to do. A window that
+          // was already open (the user's) is left alone.
+          await new CDPClient(port).closeTab(st.devtools.tab).catch(() => {});
+        }
         // The viewport override outlives its session, so undo what the holder's death does not.
         const client = new CDPClient(port);
         try {
@@ -201,7 +258,7 @@ export async function mock(options: MockOptions) {
 
     if (options.foreground) {
       if (previous && isAlive(previous.pid)) stopHolder(previous);
-      await runMockHolder(profile, tab, settings, true);
+      await runMockHolder(profile, tab, settings, true, previous?.devtools?.opened ? previous.devtools.tab : undefined);
       return;
     }
 
@@ -209,7 +266,10 @@ export async function mock(options: MockOptions) {
     const self = selfCommand();
     const child = spawn(self.file, [...self.args, '__mock-holder', '--tab', tab], {
       detached: true, stdio: 'ignore', windowsHide: true,
-      env: { ...process.env, DV_BIN_NAME: profile, [SETTINGS_ENV]: JSON.stringify(settings) },
+      env: {
+        ...process.env, DV_BIN_NAME: profile, [SETTINGS_ENV]: JSON.stringify(settings),
+        ...(previous?.devtools?.opened ? { [INHERIT_DEVTOOLS_ENV]: previous.devtools.tab } : {}),
+      },
     });
     let spawnError: Error | undefined;
     child.on('error', (e) => { spawnError = e; });
@@ -246,5 +306,5 @@ export async function mock(options: MockOptions) {
 export async function mockHolderEntry(options: { profile: string; tab: string }): Promise<void> {
   const raw = process.env[SETTINGS_ENV];
   if (!raw) { console.error('missing settings'); process.exit(1); }
-  await runMockHolder(options.profile, options.tab, JSON.parse(raw) as MockSettings);
+  await runMockHolder(options.profile, options.tab, JSON.parse(raw) as MockSettings, false, process.env[INHERIT_DEVTOOLS_ENV]);
 }

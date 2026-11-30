@@ -207,6 +207,35 @@ export function buildMockCalls(s: MockSettings): CdpCall[] {
   return calls;
 }
 
+/**
+ * The overrides another session's detach can wipe (emulated media, vision deficiency,
+ * auto dark mode, focus emulation). The holder replays these when Blink reports the
+ * wipe (CSS.mediaQueryResultChanged) and on a slow safety poll.
+ */
+export function buildReassertCalls(s: MockSettings): CdpCall[] {
+  const media = mediaCall(s);
+  const calls: CdpCall[] = media ? [media] : [];
+  if (s.visionDeficiency !== undefined) calls.push({ method: 'Emulation.setEmulatedVisionDeficiency', params: { type: s.visionDeficiency } });
+  if (s.autoDarkMode !== undefined) calls.push({ method: 'Emulation.setAutoDarkModeOverride', params: { enabled: s.autoDarkMode } });
+  if (s.focusEmulation !== undefined) calls.push({ method: 'Emulation.setFocusEmulationEnabled', params: { enabled: s.focusEmulation } });
+  return calls;
+}
+
+/**
+ * True when the emulated media is only a media TYPE (print/screen). That is exactly what the
+ * DevTools Rendering tab's "Emulate CSS media type" dropdown controls, so the holder drives
+ * that dropdown. Media features (colour scheme, ...) live in other Rendering controls and go
+ * straight to CDP.
+ */
+export function mediaTypeViaDevTools(s: MockSettings): boolean {
+  return s.media !== undefined && MEDIA_FEATURES.every(([key]) => s[key] === undefined);
+}
+
+/** Drop the setEmulatedMedia call - used when the DevTools dropdown already applied it. */
+export function withoutMediaCall(calls: CdpCall[]): CdpCall[] {
+  return calls.filter((c) => c.method !== 'Emulation.setEmulatedMedia');
+}
+
 /** The calls that take `s` back off — run after the holder is gone, since the viewport outlives its session. */
 export function buildClearCalls(s: MockSettings): CdpCall[] {
   const calls: CdpCall[] = [];
@@ -258,6 +287,10 @@ export interface MockState {
   pid: number;
   startedAt: string;
   settings: MockSettings;
+  /** How the media type was applied: the real DevTools Rendering dropdown, or a direct CDP call. */
+  via?: 'devtools' | 'direct';
+  /** The DevTools window dv drives for this tab; `opened` = dv opened it (so --clear closes it). */
+  devtools?: { tab: string; opened: boolean };
 }
 
 export function mockDir(): string {

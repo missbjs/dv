@@ -167,6 +167,35 @@ export function buildMockCalls(s) {
     }
     return calls;
 }
+/**
+ * The overrides another session's detach can wipe (emulated media, vision deficiency,
+ * auto dark mode, focus emulation). The holder replays these when Blink reports the
+ * wipe (CSS.mediaQueryResultChanged) and on a slow safety poll.
+ */
+export function buildReassertCalls(s) {
+    const media = mediaCall(s);
+    const calls = media ? [media] : [];
+    if (s.visionDeficiency !== undefined)
+        calls.push({ method: 'Emulation.setEmulatedVisionDeficiency', params: { type: s.visionDeficiency } });
+    if (s.autoDarkMode !== undefined)
+        calls.push({ method: 'Emulation.setAutoDarkModeOverride', params: { enabled: s.autoDarkMode } });
+    if (s.focusEmulation !== undefined)
+        calls.push({ method: 'Emulation.setFocusEmulationEnabled', params: { enabled: s.focusEmulation } });
+    return calls;
+}
+/**
+ * True when the emulated media is only a media TYPE (print/screen). That is exactly what the
+ * DevTools Rendering tab's "Emulate CSS media type" dropdown controls, so the holder drives
+ * that dropdown. Media features (colour scheme, ...) live in other Rendering controls and go
+ * straight to CDP.
+ */
+export function mediaTypeViaDevTools(s) {
+    return s.media !== undefined && MEDIA_FEATURES.every(([key]) => s[key] === undefined);
+}
+/** Drop the setEmulatedMedia call - used when the DevTools dropdown already applied it. */
+export function withoutMediaCall(calls) {
+    return calls.filter((c) => c.method !== 'Emulation.setEmulatedMedia');
+}
 /** The calls that take `s` back off — run after the holder is gone, since the viewport outlives its session. */
 export function buildClearCalls(s) {
     const calls = [];

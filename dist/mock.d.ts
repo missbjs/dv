@@ -75,6 +75,21 @@ export declare function parsePressure(value: string): NonNullable<MockSettings['
 export declare function parseSensor(type: SensorType, value: string): number | number[];
 /** Every CDP call needed to put `s` into effect, in dependency order. */
 export declare function buildMockCalls(s: MockSettings): CdpCall[];
+/**
+ * The overrides another session's detach can wipe (emulated media, vision deficiency,
+ * auto dark mode, focus emulation). The holder replays these when Blink reports the
+ * wipe (CSS.mediaQueryResultChanged) and on a slow safety poll.
+ */
+export declare function buildReassertCalls(s: MockSettings): CdpCall[];
+/**
+ * True when the emulated media is only a media TYPE (print/screen). That is exactly what the
+ * DevTools Rendering tab's "Emulate CSS media type" dropdown controls, so the holder drives
+ * that dropdown. Media features (colour scheme, ...) live in other Rendering controls and go
+ * straight to CDP.
+ */
+export declare function mediaTypeViaDevTools(s: MockSettings): boolean;
+/** Drop the setEmulatedMedia call - used when the DevTools dropdown already applied it. */
+export declare function withoutMediaCall(calls: CdpCall[]): CdpCall[];
 /** The calls that take `s` back off — run after the holder is gone, since the viewport outlives its session. */
 export declare function buildClearCalls(s: MockSettings): CdpCall[];
 /** Later settings win key by key; `sensors` merges per sensor so `--gyroscope` then `--accelerometer` accumulate. */
@@ -85,6 +100,13 @@ export interface MockState {
     pid: number;
     startedAt: string;
     settings: MockSettings;
+    /** How the media type was applied: the real DevTools Rendering dropdown, or a direct CDP call. */
+    via?: 'devtools' | 'direct';
+    /** The DevTools window dv drives for this tab; `opened` = dv opened it (so --clear closes it). */
+    devtools?: {
+        tab: string;
+        opened: boolean;
+    };
 }
 export declare function mockDir(): string;
 export declare function mockStatePath(profile: string, tab: string): string;
