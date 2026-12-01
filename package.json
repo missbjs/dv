@@ -31,6 +31,7 @@
     "device-emulation"
   ],
   "bin": {
+    "dv": "./bin/dv.cjs",
     "dv1": "./bin/dv1.cjs",
     "dv2": "./bin/dv2.cjs",
     "dv3": "./bin/dv3.cjs",
