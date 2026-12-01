@@ -76,6 +76,16 @@ export declare class CDPClient {
      * `>>>` chain hits a missing host and the evaluation yields no element).
      */
     resolveNodeId(selector: string): Promise<number>;
+    /**
+     * Scroll a node into view and return a viewport point that really lands on it.
+     * Measures AFTER scrolling (a pre-scroll box points at where the element used
+     * to be), then hit-tests with elementFromPoint so an off-screen or covered
+     * element fails loudly instead of "clicking" empty space and reporting success.
+     */
+    private clickPoint;
+    private callOnNode;
+    /** Returns a failure reason, or null when the point hits the node (or can't be checked). */
+    private hitTest;
     click(selector: string): Promise<void>;
     fill(selector: string, value: string): Promise<void>;
     type(selector: string, text: string): Promise<void>;

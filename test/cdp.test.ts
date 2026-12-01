@@ -605,6 +605,45 @@ describe('CDPClient', () => {
       expect(mouse[1].params).toMatchObject({ x: 50, y: 50, button: 'left' });
     });
 
+    it('should measure the box only after scrolling the node into view', async () => {
+      await client.clickBackendNode(10);
+      const order = mockServer.getCalls()
+        .map((c) => c.method)
+        .filter((m) => m === 'DOM.scrollIntoViewIfNeeded' || m === 'DOM.getBoxModel');
+      expect(order).toEqual(['DOM.scrollIntoViewIfNeeded', 'DOM.getBoxModel']);
+    });
+
+    it('should scroll a selector-clicked element into view before clicking', async () => {
+      await client.click('#test-element');
+      const methods = mockServer.getCalls().map((c) => c.method);
+      const scroll = methods.indexOf('DOM.scrollIntoViewIfNeeded');
+      expect(scroll).toBeGreaterThanOrEqual(0);
+      expect(scroll).toBeLessThan(methods.indexOf('DOM.getBoxModel'));
+      expect(methods.indexOf('DOM.getBoxModel')).toBeLessThan(methods.indexOf('Input.dispatchMouseEvent'));
+    });
+
+    it('should fail instead of reporting success when the point misses the element', async () => {
+      mockServer.setHandler('Runtime.callFunctionOn', (params: any) =>
+        params.functionDeclaration?.includes('elementFromPoint')
+          ? { result: { type: 'object', value: { ok: false, reason: 'point (50,900) is outside the 393x722 viewport' } } }
+          : { result: { type: 'undefined' } });
+      await expect(client.click('#test-element')).rejects.toThrow('Element is not clickable: point (50,900) is outside');
+      await expect(client.clickBackendNode(10)).rejects.toThrow('Element is not clickable');
+      expect(mockServer.getCalls('Input.dispatchMouseEvent')).toHaveLength(0);
+    });
+
+    it('should succeed when the centred retry makes the element hittable', async () => {
+      let hits = 0;
+      mockServer.setHandler('Runtime.callFunctionOn', (params: any) => {
+        if (!params.functionDeclaration?.includes('elementFromPoint')) return { result: { type: 'undefined' } };
+        hits++;
+        return { result: { type: 'object', value: hits === 1 ? { ok: false, reason: 'covered by <header>' } : { ok: true } } };
+      });
+      await client.click('#test-element');
+      expect(hits).toBe(2);
+      expect(mockServer.getCalls('Input.dispatchMouseEvent')).toHaveLength(2);
+    });
+
     it('should fill by selecting all (Ctrl+A) then typing each character', async () => {
       await client.fillBackendNode(10, 'ab');
       const keys = mockServer.getCalls('Input.dispatchKeyEvent').map((c) => c.params);

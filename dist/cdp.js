@@ -273,11 +273,77 @@ export class CDPClient {
         }
         return node.nodeId;
     }
+    /**
+     * Scroll a node into view and return a viewport point that really lands on it.
+     * Measures AFTER scrolling (a pre-scroll box points at where the element used
+     * to be), then hit-tests with elementFromPoint so an off-screen or covered
+     * element fails loudly instead of "clicking" empty space and reporting success.
+     */
+    async clickPoint(nodeId) {
+        const measure = async () => {
+            const { model } = await this.send('DOM.getBoxModel', { nodeId });
+            const q = model.content[0] === model.content[2] || model.content[1] === model.content[5]
+                ? model.border : model.content;
+            const xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];
+            if (Math.max(...xs) - Math.min(...xs) <= 0 || Math.max(...ys) - Math.min(...ys) <= 0) {
+                throw new Error('Element has no visible box to click');
+            }
+            return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+        };
+        await this.send('DOM.scrollIntoViewIfNeeded', { nodeId });
+        let point = await measure();
+        let reason = await this.hitTest(nodeId, point);
+        if (reason) {
+            // Retry once centred — covers sticky headers/footers overlapping the edge.
+            await this.callOnNode(nodeId, 'function(){(this.nodeType===1?this:this.parentElement).scrollIntoView({block:"center",inline:"center"})}');
+            point = await measure();
+            reason = await this.hitTest(nodeId, point);
+        }
+        if (reason)
+            throw new Error(`Element is not clickable: ${reason}`);
+        return point;
+    }
+    async callOnNode(nodeId, functionDeclaration, args = []) {
+        const { object } = await this.send('DOM.resolveNode', { nodeId });
+        if (!object?.objectId)
+            return undefined;
+        try {
+            const res = await this.send('Runtime.callFunctionOn', {
+                objectId: object.objectId, functionDeclaration, returnByValue: true,
+                arguments: args.map(value => ({ value })),
+            });
+            return res?.result?.value;
+        }
+        finally {
+            await this.send('Runtime.releaseObject', { objectId: object.objectId }).catch(() => { });
+        }
+    }
+    /** Returns a failure reason, or null when the point hits the node (or can't be checked). */
+    async hitTest(nodeId, p) {
+        const fn = `function(x, y) {
+      const el = this.nodeType === 1 ? this : this.parentElement;
+      if (!el || window !== window.top) return { ok: true };
+      const w = innerWidth, h = innerHeight;
+      if (x < 0 || y < 0 || x >= w || y >= h)
+        return { ok: false, reason: 'point (' + Math.round(x) + ',' + Math.round(y) + ') is outside the ' + w + 'x' + h + ' viewport' };
+      let hit = document.elementFromPoint(x, y);
+      while (hit && hit.shadowRoot) { const inner = hit.shadowRoot.elementFromPoint(x, y); if (!inner || inner === hit) break; hit = inner; }
+      for (let n = hit; n; n = n.parentNode || n.host) if (n === el) return { ok: true };
+      const d = hit ? '<' + hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') + '>' : 'nothing';
+      return { ok: false, reason: 'covered by ' + d + ' at (' + Math.round(x) + ',' + Math.round(y) + ')' };
+    }`;
+        let res;
+        try {
+            res = await this.callOnNode(nodeId, fn, [p.x, p.y]);
+        }
+        catch {
+            return null;
+        }
+        return res && res.ok === false ? String(res.reason) : null;
+    }
     async click(selector) {
         const nodeId = await this.resolveNodeId(selector);
-        const box = await this.send('DOM.getBoxModel', { nodeId });
-        const x = (box.model.content[0] + box.model.content[2]) / 2;
-        const y = (box.model.content[1] + box.model.content[5]) / 2;
+        const { x, y } = await this.clickPoint(nodeId);
         await this.send('Input.dispatchMouseEvent', {
             type: 'mousePressed',
             x,
@@ -807,10 +873,7 @@ export class CDPClient {
             throw new Error(`Cannot resolve backend DOM node: ${backendNodeId}`);
         }
         const nodeId = nodeIds[0];
-        const box = await this.send('DOM.getBoxModel', { nodeId });
-        const x = (box.model.content[0] + box.model.content[2]) / 2;
-        const y = (box.model.content[1] + box.model.content[5]) / 2;
-        await this.send('DOM.scrollIntoViewIfNeeded', { nodeId });
+        const { x, y } = await this.clickPoint(nodeId);
         await this.send('Input.dispatchMouseEvent', {
             type: 'mousePressed',
             x,
@@ -1097,9 +1160,7 @@ export class CDPClient {
     /** Double-click an element by CSS or `>>>` shadow-piercing selector */
     async dblclick(selector) {
         const nodeId = await this.resolveNodeId(selector);
-        const box = await this.send('DOM.getBoxModel', { nodeId });
-        const x = (box.model.content[0] + box.model.content[2]) / 2;
-        const y = (box.model.content[1] + box.model.content[5]) / 2;
+        const { x, y } = await this.clickPoint(nodeId);
         await this.send('Input.dispatchMouseEvent', {
             type: 'mousePressed', x, y, button: 'left', clickCount: 2,
         });
@@ -1114,10 +1175,7 @@ export class CDPClient {
             throw new Error(`Cannot resolve backend DOM node: ${backendNodeId}`);
         }
         const nodeId = nodeIds[0];
-        const box = await this.send('DOM.getBoxModel', { nodeId });
-        const x = (box.model.content[0] + box.model.content[2]) / 2;
-        const y = (box.model.content[1] + box.model.content[5]) / 2;
-        await this.send('DOM.scrollIntoViewIfNeeded', { nodeId });
+        const { x, y } = await this.clickPoint(nodeId);
         await this.send('Input.dispatchMouseEvent', {
             type: 'mousePressed', x, y, button: 'left', clickCount: 2,
         });
